@@ -2209,18 +2209,26 @@ const OPEN = {"01":["Faith cometh by hearing, and hearing by the word of God.","
   });
   labLoad(); labApply();
 
-  // Speed-change duck + refresh: fade the voice out ~45 ms, change the speed while silent, re-seek to the same spot so the
-  // browser rebuilds the audio stream feeding Web Audio (iOS can get stuck popping after a rate change), then fade back in.
-  let duckTok = 0;
+  // Speed-change mute: silence the voice the instant the button is touched, change the speed and rebuild the stream while
+  // it is silent, back the episode up so the listener resumes about where they were, then fade the voice back in.
+  const DUCK_MUTE_MS = 1500, DUCK_APPLY_MS = 150, DUCK_BACKUP_S = 1;   // dead air, when the speed changes, how far before the touch point we resume
+  let duck = null;
   window.wwjSpeedDuck = function (applyRate) {
-    const tok = ++duckTok;
-    if (!epNode || !ctx || ctx.state !== 'running' || audio.paused) { applyRate(); return; }
-    try { if (lab && !bypass) { const t = ctx.currentTime; lab.makeup.gain.cancelScheduledValues(t); lab.makeup.gain.setTargetAtTime(0, t, .008); } } catch {}
-    setTimeout(() => {
+    if (!epNode || !ctx || ctx.state !== 'running' || audio.paused || !lab || bypass) { applyRate(); return; }
+    const now = performance.now();
+    if (!duck) {
+      duck = { ct0: audio.currentTime, timers: [] };
+      try { const t = ctx.currentTime; lab.makeup.gain.cancelScheduledValues(t); lab.makeup.gain.setTargetAtTime(0, t, .004); } catch {}
+    }
+    duck.timers.forEach(clearTimeout); duck.timers = [];   // another tap while muted: just restart the countdown
+    const unmuteAt = now + DUCK_MUTE_MS;
+    duck.timers.push(setTimeout(() => {
       applyRate();
-      try { const ct = audio.currentTime; audio.currentTime = ct; } catch {}   // flush and rebuild the stream
-      setTimeout(() => { if (tok === duckTok && lab && !bypass) labApply(); }, 200);
-    }, 45);
+      const left = Math.max(0, (unmuteAt - performance.now()) / 1000), v = audio.playbackRate || 1;
+      const target = Math.max(0, duck.ct0 - DUCK_BACKUP_S - left * v);   // it keeps playing silently until the fade-in, so start earlier by that much
+      try { audio.currentTime = target; } catch {}
+    }, DUCK_APPLY_MS));
+    duck.timers.push(setTimeout(() => { duck = null; labApply(); }, DUCK_MUTE_MS));   // labApply glides the voice back to its set level
   };
 
   apply();

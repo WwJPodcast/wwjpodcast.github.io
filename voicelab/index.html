@@ -2209,15 +2209,17 @@ const OPEN = {"01":["Faith cometh by hearing, and hearing by the word of God.","
   });
   labLoad(); labApply();
 
-  // Speed-change duck: fade the voice out for ~45 ms, change the speed while it is silent, then fade it back in.
+  // Speed-change duck + refresh: fade the voice out ~45 ms, change the speed while silent, re-seek to the same spot so the
+  // browser rebuilds the audio stream feeding Web Audio (iOS can get stuck popping after a rate change), then fade back in.
   let duckTok = 0;
   window.wwjSpeedDuck = function (applyRate) {
     const tok = ++duckTok;
-    if (!lab || !ctx || ctx.state !== 'running' || audio.paused || bypass) { applyRate(); return; }
-    try { const t = ctx.currentTime; lab.makeup.gain.cancelScheduledValues(t); lab.makeup.gain.setTargetAtTime(0, t, .008); } catch { applyRate(); return; }
+    if (!epNode || !ctx || ctx.state !== 'running' || audio.paused) { applyRate(); return; }
+    try { if (lab && !bypass) { const t = ctx.currentTime; lab.makeup.gain.cancelScheduledValues(t); lab.makeup.gain.setTargetAtTime(0, t, .008); } } catch {}
     setTimeout(() => {
       applyRate();
-      setTimeout(() => { if (tok === duckTok) labApply(); }, 130);   // labApply glides the voice back to its set level
+      try { const ct = audio.currentTime; audio.currentTime = ct; } catch {}   // flush and rebuild the stream
+      setTimeout(() => { if (tok === duckTok && lab && !bypass) labApply(); }, 200);
     }, 45);
   };
 

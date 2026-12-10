@@ -857,7 +857,9 @@
     $('speeds').appendChild(b);
   });
   function setSpeed(v) {
-    store.speed = v; audio.playbackRate = v; if (vel) vel.playbackRate = v; save(); paintTime();
+    store.speed = v; save(); paintTime();
+    const applyRate = () => { audio.playbackRate = v; if (vel) vel.playbackRate = v; };
+    if (window.wwjSpeedDuck) window.wwjSpeedDuck(applyRate); else applyRate();   // demo: dip the voice for a split second so the speed change can't pop
     [...$('speeds').children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === v)));
   }
 
@@ -2206,6 +2208,18 @@ const OPEN = {"01":["Faith cometh by hearing, and hearing by the word of God.","
     const b = $('labbypass'); b.setAttribute('aria-pressed', String(bypass)); b.textContent = 'Popping test: skip all voice processing (' + (bypass ? 'ON' : 'off') + ')';
   });
   labLoad(); labApply();
+
+  // Speed-change duck: fade the voice out for ~45 ms, change the speed while it is silent, then fade it back in.
+  let duckTok = 0;
+  window.wwjSpeedDuck = function (applyRate) {
+    const tok = ++duckTok;
+    if (!lab || !ctx || ctx.state !== 'running' || audio.paused || bypass) { applyRate(); return; }
+    try { const t = ctx.currentTime; lab.makeup.gain.cancelScheduledValues(t); lab.makeup.gain.setTargetAtTime(0, t, .008); } catch { applyRate(); return; }
+    setTimeout(() => {
+      applyRate();
+      setTimeout(() => { if (tok === duckTok) labApply(); }, 130);   // labApply glides the voice back to its set level
+    }, 45);
+  };
 
   apply();
   paintMode();
